@@ -34,7 +34,7 @@ if menu == "노선 수익 시뮬레이션":
     }
 
     st.title("💰 노선별 배차 손익 시뮬레이터")
-    st.caption("유진로지스틱스 군포센터 실무 보조 도구")
+    st.caption("📍 출발지: 군포센터 / 🚛 차량: 5톤 윙바디 (연비 4.2km/L 기준)")
 
     st.subheader("📍 노선 및 단가 설정")
     col1, col2 = st.columns(2)
@@ -49,7 +49,6 @@ if menu == "노선 수익 시뮬레이션":
         fuel_price = st.number_input("⛽ 현재 경유가 (원)", value=1580)
         unit_price = st.number_input("💵 km당 운임 단가 (원)", value=1100)
 
-    # 계산 로직
     revenue = distance * unit_price
     fuel_efficiency = 4.2
     toll_fee = 25000 if distance > 100 else 5000
@@ -58,7 +57,6 @@ if menu == "노선 수익 시뮬레이션":
     profit = revenue - total_cost
     margin_rate = (profit / revenue) * 100 if revenue > 0 else 0
 
-    # 시각화 (게이지 차트)
     fig = go.Figure(go.Indicator(
         mode = "gauge+number",
         value = margin_rate,
@@ -78,17 +76,9 @@ if menu == "노선 수익 시뮬레이션":
     st.markdown("---")
     st.subheader("📋 상세 분석 결과")
     c1, c2, c3 = st.columns(3)
-    
-    # --- 도움말(help) 기능 복구 ---
-    c1.metric("예상 매출", f"{int(revenue):,}원", 
-              help=f"공식: 거리({distance}km) × 단가({unit_price}원)")
-    
-    c2.metric("실행 원가", f"{int(total_cost):,}원", 
-              help=f"공식: 유류비({int(fuel_cost):,}원) + 통행료({toll_fee:,}원)\n\n*유류비: (거리/연비4.2)×유가")
-    
-    c3.metric("최종 마진", f"{int(profit):,}원", 
-              help="공식: 예상 매출 - 실행 원가")
-
+    c1.metric("예상 매출", f"{int(revenue):,}원", help=f"공식: 거리({distance}km) × 단가({unit_price}원)")
+    c2.metric("실행 원가", f"{int(total_cost):,}원", help=f"공식: 유류비({int(fuel_cost):,}원) + 통행료({toll_fee:,}원)")
+    c3.metric("최종 마진", f"{int(profit):,}원", help="공식: 예상 매출 - 실행 원가")
     st.success(f"💡 {destination} 노선 운행 시 수익률은 {margin_rate:.1f}% 입니다.")
 
 # ---------------------------------------------------------
@@ -96,7 +86,7 @@ if menu == "노선 수익 시뮬레이션":
 # ---------------------------------------------------------
 elif menu == "공차 매칭 최적화":
     st.title("🎯 상차지별 최적 차량 매칭")
-    st.caption("공차 시간과 이동 경로를 분석하여 최적의 차량을 제안합니다.")
+    st.caption("공차 시간과 이동 경로를 분석하여 시각화합니다.")
 
     st.subheader("📋 신규 화물 오더 입력")
     col1, col2 = st.columns(2)
@@ -111,20 +101,13 @@ elif menu == "공차 매칭 최적화":
         move_time = travel_times[pickup_loc].get(v['위치'], 0)
         eta_dt = empty_dt + timedelta(minutes=move_time)
         eta_str = eta_dt.strftime("%H:%M")
-        
         possible_val = 1 if eta_dt.time() <= pickup_time else 0
         status_text = "✅ 가능" if possible_val == 1 else "❌ 지연"
         
         results.append({
-            "possible_val": possible_val,
-            "추천순위": "", 
-            "차량": v['차량'],
-            "현재위치": v['위치'],
-            "공차 발생": v['공차시간'], 
-            "이동시간": f"{move_time}분",
-            "도착예정(ETA)": eta_str,
-            "상태": status_text,
-            "dist": move_time 
+            "possible_val": possible_val, "추천순위": "", "차량": v['차량'], "현재위치": v['위치'],
+            "공차 발생": v['공차시간'], "이동시간": f"{move_time}분", "도착예정(ETA)": eta_str,
+            "상태": status_text, "dist": move_time, "lat": v['lat'], "lon": v['lon']
         })
 
     res_df = pd.DataFrame(results)
@@ -134,12 +117,48 @@ elif menu == "공차 매칭 최적화":
     current_rank = 1
     for i, row in res_df.iterrows():
         if row['possible_val'] == 1:
-            rank_list.append(f"{current_rank}위")
-            current_rank += 1
-        else:
-            rank_list.append("-")
-            
+            rank_list.append(f"{current_rank}위"); current_rank += 1
+        else: rank_list.append("-")
     res_df['추천순위'] = rank_list
+
+    # --- 지도 시각화 (범례 하단 배치 버전) ---
+    st.subheader("📍 차량 위치 현황")
+    fig_map = go.Figure()
+
+    # 1. 차량들 표시
+    fig_map.add_trace(go.Scattermapbox(
+        lat=res_df['lat'], lon=res_df['lon'],
+        mode='markers+text',
+        marker=go.scattermapbox.Marker(size=12, color='rgb(0, 51, 102)'),
+        text=res_df['차량'], 
+        textposition="top center", 
+        name="공차 차량"
+    ))
+
+    # 2. 상차지(군포) 표시
+    fig_map.add_trace(go.Scattermapbox(
+        lat=[37.3617], lon=[126.9242],
+        mode='markers',
+        marker=go.scattermapbox.Marker(size=18, color='rgb(255, 75, 75)'),
+        name="상차지(군포)"
+    ))
+
+    fig_map.update_layout(
+        mapbox_style="carto-positron",
+        mapbox=dict(center=dict(lat=37.35, lon=126.95), zoom=9),
+        margin={"r":0,"t":20,"l":0,"b":0}, 
+        height=450, # 범례 공간을 위해 높이를 살짝 키웠습니다
+        showlegend=True,
+        # --- 범례를 하단 중앙으로 이동 ---
+        legend=dict(
+            orientation="h",      # 가로 방향 배치
+            yanchor="bottom",
+            y=-0.15,              # 지도 아래쪽으로 위치 조정
+            xanchor="center",
+            x=0.5                 # 중앙 정렬
+        )
+    )
+    st.plotly_chart(fig_map, use_container_width=True)
 
     st.subheader("📊 배차 우선순위 결과")
     display_df = res_df[['추천순위', '차량', '현재위치', '공차 발생', '이동시간', '도착예정(ETA)', '상태']]
@@ -147,6 +166,6 @@ elif menu == "공차 매칭 최적화":
 
     if res_df.iloc[0]['possible_val'] == 1:
         best_v = res_df.iloc[0]
-        st.success(f"💡 **최적 추천:** 현재 **{best_v['차량']}**이 {best_v['공차 발생']}에 업무 종료 후 가장 효율적으로 투입 가능합니다.")
+        st.success(f"💡 **최적 추천:** 현재 **{best_v['차량']}**이 {best_v['공차 발생']}에 종료 후 가장 빠르게 투입 가능합니다.")
     else:
-        st.error(f"⚠️ **주의:** 현재 입력하신 상차 시간({pickup_time}) 내에 도착할 수 있는 공차 차량이 없습니다.")
+        st.error(f"⚠️ **주의:** 상차 시간 내에 도착 가능한 공차 차량이 없습니다.")
